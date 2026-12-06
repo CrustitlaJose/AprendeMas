@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\DisponibilidadEliminada;
+use App\Models\Disponibilidad;
 use App\Models\Profesor;
 use App\Models\ProfesorMateria;
 use App\Models\Usuario;
@@ -139,12 +141,68 @@ class CoordinadorProfesorController extends Controller
     {
         $profesor = Profesor::findOrFail($id);
 
-        $profesor->usuario()->update(['estado' => 'Inactivo']);
+        $asesoriasCanceladas = DB::transaction(function () use ($profesor): int {
+            $profesor->usuario()->update(['estado' => 'Inactivo']);
+
+            return $this->cancelarAgendaFutura($profesor);
+        });
 
         if ($request->expectsJson()) {
-            return response()->json(['message' => 'Profesor dado de baja correctamente.']);
+            return response()->json([
+                'message' => 'Profesor dado de baja correctamente.',
+                'asesorias_canceladas' => $asesoriasCanceladas,
+            ]);
         }
 
-        return back()->with('status', 'La cuenta del profesor se desactivó.');
+        $mensaje = 'La cuenta del profesor se desactivó.';
+
+        if ($asesoriasCanceladas > 0) {
+            $mensaje .= " Se cancelaron {$asesoriasCanceladas} asesorías y se notificó a los alumnos.";
+        }
+
+        return back()->with('status', $mensaje);
+    }
+
+    /**
+     * Al dar de baja a un profesor, sus horarios que aún no empiezan se retiran
+     * de la oferta y las asesorías confirmadas en ellos se cancelan con aviso
+     * al alumno. Los horarios ya iniciados o pasados no se modifican.
+     *
+     * @return int Número de asesorías canceladas.
+     */
+    private function cancelarAgendaFutura(Profesor $profesor): int
+    {
+        $ahora = now();
+        $canceladas = 0;
+
+        $horarios = Disponibilidad::query()
+            ->where('id_profesor', $profesor->id_profesor)
+            ->whereIn('estado', ['Disponible', 'Ocupado'])
+            ->where(function (Builder $query) use ($ahora): void {
+                $query->where('fecha', '>', $ahora->toDateString())
+                    ->orWhere(function (Builder $query) use ($ahora): void {
+                        $query->whereDate('fecha', $ahora->toDateString())
+                            ->where('hora_inicio', '>', $ahora->format('H:i:s'));
+                    });
+            })
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($horarios as $horario) {
+            $asesorias = $horario->asesorias()
+                ->where('estado', 'Confirmada')
+                ->lockForUpdate()
+                ->get();
+
+            $horario->update(['estado' => 'Eliminado']);
+
+            foreach ($asesorias as $asesoria) {
+                $asesoria->update(['estado' => 'Cancelada']);
+                DisponibilidadEliminada::dispatch($horario, $asesoria, 'el profesor fue dado de baja');
+                $canceladas++;
+            }
+        }
+
+        return $canceladas;
     }
 }

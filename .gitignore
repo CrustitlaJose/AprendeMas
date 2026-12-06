@@ -34,3 +34,4 @@ boost.json
 Aprende_mas.session.sql
 0001-OBS-01-mensajes-validacion-y-mensaje-duplicado.patch
 0002-OBS-02-aviso-visible-login-cuenta-inactiva.patch
+0003-OBS-03-baja-de-profesor-cancela-agenda-y-notifica.patch 

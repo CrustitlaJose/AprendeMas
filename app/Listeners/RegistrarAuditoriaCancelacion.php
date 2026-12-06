@@ -33,7 +33,7 @@ class RegistrarAuditoriaCancelacion
         $asesoria = $event->asesoria?->loadMissing(['alumno', 'materia']);
         $mensaje = $asesoria === null
             ? "La disponibilidad del {$disponibilidad->profesor->nombre} para el {$disponibilidad->fecha} de {$disponibilidad->hora_inicio} a {$disponibilidad->hora_fin} fue eliminada."
-            : "La asesoría de {$asesoria->materia->nombre_materia} fue cancelada porque se eliminó la disponibilidad.";
+            : "La asesoría de {$asesoria->materia->nombre_materia} fue cancelada porque {$event->motivo}.";
         $destinatarios = $asesoria === null
             ? [$disponibilidad->profesor->id_usuario]
             : [$asesoria->alumno->id_usuario, $disponibilidad->profesor->id_usuario];

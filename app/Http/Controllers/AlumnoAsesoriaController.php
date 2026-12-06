@@ -44,6 +44,7 @@ class AlumnoAsesoriaController extends Controller
                 ->firstOrFail();
 
             $this->assertSlotAvailable($disponibilidad);
+            $this->assertProfesorActivo($disponibilidad);
             $this->assertFutureSlot($disponibilidad);
             $this->assertMateriaBelongsToProfesor($disponibilidad, $booking['id_materia']);
             $aula = $this->aulaDisponible($disponibilidad);
@@ -96,6 +97,7 @@ class AlumnoAsesoriaController extends Controller
                     ->firstOrFail();
 
             $this->assertSlotAvailable($disponibilidad, $mismaDisponibilidad ? $asesoria : null);
+            $this->assertProfesorActivo($disponibilidad);
             $this->assertFutureSlot($disponibilidad);
             $this->assertMateriaBelongsToProfesor($disponibilidad, $datosActualizados['id_materia']);
 
@@ -198,6 +200,18 @@ class AlumnoAsesoriaController extends Controller
 
         if ($activeBookingExists) {
             abort(409, 'El horario seleccionado ya no está disponible.');
+        }
+    }
+
+    private function assertProfesorActivo(Disponibilidad $disponibilidad): void
+    {
+        $activo = Usuario::query()
+            ->whereKey($disponibilidad->profesor()->value('id_usuario'))
+            ->where('estado', 'Activo')
+            ->exists();
+
+        if (! $activo) {
+            abort(409, 'El profesor de ese horario ya no está activo.');
         }
     }
 

@@ -13,6 +13,7 @@ class DisponibilidadEliminada
 
     public function __construct(
         public readonly Disponibilidad $disponibilidad,
-        public readonly ?Asesoria $asesoria = null
+        public readonly ?Asesoria $asesoria = null,
+        public readonly string $motivo = 'se eliminó la disponibilidad'
     ) {}
 }

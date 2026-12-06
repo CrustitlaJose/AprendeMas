@@ -356,6 +356,77 @@ class AlumnoAsesoriaControllerTest extends TestCase
         $this->assertDatabaseCount('notificacion', 0);
     }
 
+    public function test_deactivating_a_professor_cancels_future_appointments_and_notifies_the_student(): void
+    {
+        $this->travelTo(Carbon::parse('2026-01-01 08:00:00'));
+        ['alumno' => $alumno] = $this->createStudent('alumno@example.com');
+        ['usuario' => $usuarioProfesor, 'profesor' => $profesor, 'materia' => $materia] = $this->createProfessor('profesor@example.com');
+        $aula = $this->createAula();
+        $reservado = $this->createDisponibilidad($profesor, '2026-01-02', '10:00:00', '11:00:00', 'Ocupado');
+        $libre = $this->createDisponibilidad($profesor, '2026-01-03', '10:00:00', '11:00:00');
+        $yaInicio = $this->createDisponibilidad($profesor, '2026-01-01', '07:00:00', '09:00:00');
+        $asesoria = $this->createAsesoria($alumno, $reservado, $materia, $aula);
+        $coordinador = Usuario::create([
+            'correo' => 'coordinador@example.com',
+            'contrasena_hash' => Hash::make('password'),
+            'rol' => 'Coordinador',
+            'estado' => 'Activo',
+        ]);
+
+        $this->actingAs($coordinador)
+            ->deleteJson(route('coordinador.profesores.destroy', $profesor->id_profesor))
+            ->assertOk()
+            ->assertJsonPath('asesorias_canceladas', 1);
+
+        $this->assertDatabaseHas('usuario', ['id_usuario' => $usuarioProfesor->id_usuario, 'estado' => 'Inactivo']);
+        $this->assertDatabaseHas('asesoria', ['id_asesoria' => $asesoria->id_asesoria, 'estado' => 'Cancelada']);
+        $this->assertDatabaseHas('disponibilidad', ['id_disponibilidad' => $reservado->id_disponibilidad, 'estado' => 'Eliminado']);
+        $this->assertDatabaseHas('disponibilidad', ['id_disponibilidad' => $libre->id_disponibilidad, 'estado' => 'Eliminado']);
+        $this->assertDatabaseHas('disponibilidad', ['id_disponibilidad' => $yaInicio->id_disponibilidad, 'estado' => 'Disponible']);
+        $this->assertDatabaseHas('notificacion', [
+            'id_asesoria' => $asesoria->id_asesoria,
+            'id_usuario' => $alumno->id_usuario,
+            'tipo' => 'Eliminación de disponibilidad',
+            'mensaje' => 'La asesoría de Matemáticas fue cancelada porque el profesor fue dado de baja.',
+        ]);
+    }
+
+    public function test_student_cannot_book_availability_of_an_inactive_professor(): void
+    {
+        $this->travelTo(Carbon::parse('2026-01-01 08:00:00'));
+        ['usuario' => $usuario] = $this->createStudent('alumno@example.com');
+        ['usuario' => $usuarioProfesor, 'profesor' => $profesor, 'materia' => $materia] = $this->createProfessor('profesor@example.com');
+        $this->createAula();
+        $disponibilidad = $this->createDisponibilidad($profesor, '2026-01-02', '10:00:00', '11:00:00');
+        $usuarioProfesor->update(['estado' => 'Inactivo']);
+
+        $this->actingAs($usuario)
+            ->postJson(route('alumno.asesorias.store'), [
+                'id_disponibilidad' => $disponibilidad->id_disponibilidad,
+                'id_materia' => $materia->id_materia,
+            ])
+            ->assertStatus(409);
+
+        $this->assertDatabaseCount('asesoria', 0);
+    }
+
+    public function test_inactive_professors_are_not_offered_to_students(): void
+    {
+        $this->travelTo(Carbon::parse('2026-01-01 08:00:00'));
+        ['usuario' => $usuario] = $this->createStudent('alumno@example.com');
+        ['profesor' => $activo] = $this->createProfessor('activo@example.com');
+        ['usuario' => $usuarioInactivo, 'profesor' => $inactivo] = $this->createProfessor('inactivo@example.com');
+        $this->createDisponibilidad($activo, '2026-01-02', '10:00:00', '11:00:00');
+        $this->createDisponibilidad($inactivo, '2026-01-02', '12:00:00', '13:00:00');
+        $usuarioInactivo->update(['estado' => 'Inactivo']);
+
+        $this->actingAs($usuario)
+            ->getJson(route('disponibilidades.index'))
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id_profesor', $activo->id_profesor);
+    }
+
     /**
      * @return array{usuario: Usuario, alumno: Alumno}
      */

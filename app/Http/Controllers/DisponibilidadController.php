@@ -134,6 +134,7 @@ class DisponibilidadController extends Controller
 
         $profesores = Profesor::query()
             ->select(['id_profesor', 'nombre', 'apellidos'])
+            ->whereHas('usuario', static fn (Builder $query): Builder => $query->where('estado', 'Activo'))
             ->whereHas('disponibilidad', $availableSlots)
             ->whereHas('profesor_materia.materia')
             ->with([
