@@ -35,4 +35,9 @@ return [
         ],
     ],
 
+    'coordinador' => [
+        'email' => env('COORDINADOR_EMAIL'),
+        'password' => env('COORDINADOR_PASSWORD'),
+    ],
+
 ];

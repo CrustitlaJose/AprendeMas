@@ -1,0 +1,170 @@
+diff --git a/app/Http/Controllers/AuthController.php b/app/Http/Controllers/AuthController.php
+index 01878cc..ee8669a 100644
+--- a/app/Http/Controllers/AuthController.php
++++ b/app/Http/Controllers/AuthController.php
+@@ -19,6 +19,9 @@ public function login(Request $request)
+         $request->validate([
+             'identificador' => ['required'],
+             'password' => ['required'],
++        ], [
++            'identificador.required' => 'Ingresa tu número de control o usuario.',
++            'password.required' => 'Ingresa tu contraseña.',
+         ]);
+ 
+         $identificador = $request->input('identificador');
+@@ -40,7 +43,7 @@ public function login(Request $request)
+                 if ($profesor) {
+                     $credenciales['id_usuario'] = $profesor->id_usuario;
+                 } else {
+-                    return response()->json(['message' => 'El usuario no existe o el identificador es inválido.'], 404);
++                    return $this->loginFallido($request, 'El usuario no existe o el identificador es inválido.', 404);
+                 }
+             }
+         }
+@@ -54,7 +57,7 @@ public function login(Request $request)
+             if ($usuario->estado === 'Inactivo') {
+                 Auth::logout();
+ 
+-                return response()->json(['message' => 'La cuenta está inactiva.'], 403);
++                return $this->loginFallido($request, 'La cuenta está inactiva.', 403);
+             }
+ 
+             return redirect()->route(
+@@ -66,9 +69,22 @@ public function login(Request $request)
+             );
+         }
+ 
+-        return response()->json([
+-            'message' => 'Las credenciales son incorrectas.',
+-        ], 401);
++        return $this->loginFallido($request, 'Las credenciales son incorrectas.', 401);
++    }
++
++    /**
++     * Respuesta de un inicio de sesión fallido: JSON para clientes de API y
++     * regreso al formulario con el aviso visible para el navegador (OBS-02).
++     */
++    private function loginFallido(Request $request, string $mensaje, int $status): JsonResponse|RedirectResponse
++    {
++        if ($request->expectsJson()) {
++            return response()->json(['message' => $mensaje], $status);
++        }
++
++        return back()
++            ->withInput($request->only('identificador'))
++            ->withErrors(['identificador' => $mensaje]);
+     }
+ 
+     public function logout(Request $request): JsonResponse|RedirectResponse
+diff --git a/resources/views/login.blade.php b/resources/views/login.blade.php
+index a8ae68f..c678149 100644
+--- a/resources/views/login.blade.php
++++ b/resources/views/login.blade.php
+@@ -14,12 +14,20 @@
+             <p class="text-gray-500">Centro de Asesorías </p>
+         </div>
+ 
++        @if ($errors->any())
++            <div class="mb-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800" role="alert">
++                @foreach ($errors->all() as $error)
++                    <p>{{ $error }}</p>
++                @endforeach
++            </div>
++        @endif
++
+         <form action="{{ route('login.post') }}" method="POST">
+             @csrf
+             
+             <div class="mb-5">
+                 <label class="block text-gray-700 font-semibold mb-2">Número de Control / Usuario</label>
+-                <input type="text" name="identificador" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-900 focus:border-transparent transition" placeholder="Ej. 23090935">
++                <input type="text" name="identificador" value="{{ old('identificador') }}" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-900 focus:border-transparent transition" placeholder="Ej. 23090935">
+             </div>
+ 
+             <div class="mb-6">
+diff --git a/tests/Feature/AuthControllerTest.php b/tests/Feature/AuthControllerTest.php
+index 41fcbe6..408f0ea 100644
+--- a/tests/Feature/AuthControllerTest.php
++++ b/tests/Feature/AuthControllerTest.php
+@@ -29,4 +29,81 @@ public function test_coordinator_login_redirects_to_coordinator_page(): void
+         $this->assertAuthenticatedAs($usuario);
+         $this->get(route('coordinador'))->assertOk();
+     }
++
++    public function test_inactive_account_login_returns_to_the_form_with_a_readable_message(): void
++    {
++        $this->crearUsuario('inactivo@example.com', 'Inactivo');
++
++        $this->from('/login')
++            ->post('/login', ['identificador' => 'inactivo@example.com', 'password' => 'password'])
++            ->assertRedirect('/login')
++            ->assertSessionHasErrors(['identificador' => 'La cuenta está inactiva.']);
++
++        $this->assertGuest();
++    }
++
++    public function test_inactive_account_message_is_visible_on_the_login_page(): void
++    {
++        $this->crearUsuario('inactivo@example.com', 'Inactivo');
++
++        $this->followingRedirects()
++            ->from('/login')
++            ->post('/login', ['identificador' => 'inactivo@example.com', 'password' => 'password'])
++            ->assertOk()
++            ->assertSee('La cuenta está inactiva.');
++    }
++
++    public function test_wrong_password_returns_to_the_form_with_a_readable_message(): void
++    {
++        $this->crearUsuario('activo@example.com', 'Activo');
++
++        $this->from('/login')
++            ->post('/login', ['identificador' => 'activo@example.com', 'password' => 'incorrecta'])
++            ->assertRedirect('/login')
++            ->assertSessionHasErrors(['identificador' => 'Las credenciales son incorrectas.']);
++
++        $this->assertGuest();
++    }
++
++    public function test_unknown_identifier_returns_to_the_form_with_a_readable_message(): void
++    {
++        $this->from('/login')
++            ->post('/login', ['identificador' => 'no-existe', 'password' => 'password'])
++            ->assertRedirect('/login')
++            ->assertSessionHasErrors(['identificador' => 'El usuario no existe o el identificador es inválido.']);
++    }
++
++    public function test_empty_login_fields_show_messages_in_spanish(): void
++    {
++        $this->from('/login')
++            ->post('/login', [])
++            ->assertRedirect('/login')
++            ->assertSessionHasErrors([
++                'identificador' => 'Ingresa tu número de control o usuario.',
++                'password' => 'Ingresa tu contraseña.',
++            ]);
++    }
++
++    public function test_api_clients_still_receive_json_when_login_fails(): void
++    {
++        $this->crearUsuario('inactivo@example.com', 'Inactivo');
++
++        $this->postJson('/login', ['identificador' => 'inactivo@example.com', 'password' => 'password'])
++            ->assertStatus(403)
++            ->assertJson(['message' => 'La cuenta está inactiva.']);
++
++        $this->postJson('/login', ['identificador' => 'inactivo@example.com', 'password' => 'incorrecta'])
++            ->assertStatus(401)
++            ->assertJson(['message' => 'Las credenciales son incorrectas.']);
++    }
++
++    private function crearUsuario(string $correo, string $estado): Usuario
++    {
++        return Usuario::create([
++            'correo' => $correo,
++            'contrasena_hash' => Hash::make('password'),
++            'rol' => 'Alumno',
++            'estado' => $estado,
++        ]);
++    }
+ }

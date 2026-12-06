@@ -1,0 +1,148 @@
+diff --git a/app/Http/Controllers/DisponibilidadController.php b/app/Http/Controllers/DisponibilidadController.php
+index 215dd27..8d30321 100644
+--- a/app/Http/Controllers/DisponibilidadController.php
++++ b/app/Http/Controllers/DisponibilidadController.php
+@@ -26,7 +26,7 @@ public function store(Request $request): RedirectResponse
+             ...$this->reglasDisponibilidad(),
+             'repeticion' => ['required', 'in:unica,semanal'],
+             'fecha_fin' => ['exclude_unless:repeticion,semanal', 'required', 'date_format:Y-m-d', 'after_or_equal:fecha'],
+-        ]);
++        ], $this->mensajesDisponibilidad());
+         $fechas = $this->fechasDeRepeticion($validated);
+ 
+         DB::transaction(function () use ($profesor, $validated, $fechas): void {
+@@ -65,7 +65,7 @@ public function update(Request $request, int $disponibilidadId): RedirectRespons
+         $month = $request->validate([
+             'mes' => ['sometimes', 'date_format:Y-m'],
+         ])['mes'] ?? null;
+-        $validated = $request->validate($this->reglasDisponibilidad());
++        $validated = $request->validate($this->reglasDisponibilidad(), $this->mensajesDisponibilidad());
+         $this->validarTraslape($profesor, $validated, $disponibilidad->id_disponibilidad);
+         $disponibilidad->fill($validated)->save();
+ 
+@@ -205,6 +205,32 @@ private function reglasDisponibilidad(): array
+         ];
+     }
+ 
++    /**
++     * Mensajes en español para las reglas de disponibilidad (OBS-01).
++     *
++     * @return array<string, string>
++     */
++    private function mensajesDisponibilidad(): array
++    {
++        return [
++            'fecha.required' => 'La fecha es obligatoria.',
++            'fecha.date_format' => 'La fecha no tiene un formato válido.',
++            'fecha.after_or_equal' => 'La fecha no puede ser anterior a hoy.',
++            'hora_inicio.required' => 'La hora de inicio es obligatoria.',
++            'hora_inicio.date_format' => 'La hora de inicio no tiene un formato válido.',
++            'hora_fin.required' => 'La hora de fin es obligatoria.',
++            'hora_fin.date_format' => 'La hora de fin no tiene un formato válido.',
++            'hora_fin.after' => 'La hora de fin debe ser posterior a la hora de inicio.',
++            'modalidad.required' => 'La modalidad es obligatoria.',
++            'modalidad.in' => 'La modalidad debe ser Presencial o Virtual.',
++            'repeticion.required' => 'Indica si la disponibilidad se repite.',
++            'repeticion.in' => 'La repetición debe ser única o semanal.',
++            'fecha_fin.required' => 'La fecha final es obligatoria en una repetición semanal.',
++            'fecha_fin.date_format' => 'La fecha final no tiene un formato válido.',
++            'fecha_fin.after_or_equal' => 'La fecha final no puede ser anterior a la fecha inicial.',
++        ];
++    }
++
+     /**
+      * @param  array{fecha: string, repeticion: string, fecha_fin?: string}  $validated
+      * @return list<string>
+diff --git a/public/js/app.js b/public/js/app.js
+index c622c83..96ae4a9 100644
+--- a/public/js/app.js
++++ b/public/js/app.js
+@@ -103,10 +103,6 @@ function initConfirmationModal() {
+ function errorMessage(payload, status) {
+     const messages = [];
+ 
+-    if (typeof payload?.message === 'string') {
+-        messages.push(payload.message);
+-    }
+-
+     if (payload?.errors && typeof payload.errors === 'object') {
+         Object.values(payload.errors).forEach((errors) => {
+             if (Array.isArray(errors)) {
+@@ -117,8 +113,13 @@ function errorMessage(payload, status) {
+         });
+     }
+ 
++    // Laravel repite el primer error en "message": solo se usa si "errors" no trae detalle.
++    if (messages.length === 0 && typeof payload?.message === 'string') {
++        messages.push(payload.message);
++    }
++
+     if (messages.length > 0) {
+-        return messages.join(' ');
++        return [...new Set(messages)].join(' ');
+     }
+ 
+     return `La solicitud no se pudo completar (HTTP ${status}).`;
+diff --git a/resources/js/app.js b/resources/js/app.js
+index 46f8561..d6f454f 100644
+--- a/resources/js/app.js
++++ b/resources/js/app.js
+@@ -103,10 +103,6 @@ function initConfirmationModal() {
+ function errorMessage(payload, status) {
+     const messages = [];
+ 
+-    if (typeof payload?.message === 'string') {
+-        messages.push(payload.message);
+-    }
+-
+     if (payload?.errors && typeof payload.errors === 'object') {
+         Object.values(payload.errors).forEach((errors) => {
+             if (Array.isArray(errors)) {
+@@ -117,8 +113,13 @@ function errorMessage(payload, status) {
+         });
+     }
+ 
++    // Laravel repite el primer error en "message": solo se usa si "errors" no trae detalle.
++    if (messages.length === 0 && typeof payload?.message === 'string') {
++        messages.push(payload.message);
++    }
++
+     if (messages.length > 0) {
+-        return messages.join(' ');
++        return [...new Set(messages)].join(' ');
+     }
+ 
+     return `La solicitud no se pudo completar (HTTP ${status}).`;
+diff --git a/tests/Feature/DisponibilidadManagementTest.php b/tests/Feature/DisponibilidadManagementTest.php
+index 4aa3742..07408d3 100644
+--- a/tests/Feature/DisponibilidadManagementTest.php
++++ b/tests/Feature/DisponibilidadManagementTest.php
+@@ -192,6 +192,28 @@ public function test_professor_can_create_availability_and_cannot_set_its_state(
+         ]);
+     }
+ 
++    public function test_end_time_not_after_start_time_is_rejected_with_a_spanish_message(): void
++    {
++        $profesor = $this->crearProfesor('profesor@example.com');
++
++        foreach (['13:59', '14:00'] as $horaFin) {
++            $this->actingAs($profesor)
++                ->from(route('profesor.disponibilidades.index'))
++                ->post(route('profesor.disponibilidades.store'), [
++                    'fecha' => '2030-01-02',
++                    'hora_inicio' => '14:00',
++                    'hora_fin' => $horaFin,
++                    'modalidad' => 'Presencial',
++                    'repeticion' => 'unica',
++                ])
++                ->assertSessionHasErrors([
++                    'hora_fin' => 'La hora de fin debe ser posterior a la hora de inicio.',
++                ]);
++        }
++
++        $this->assertDatabaseCount('disponibilidad', 0);
++    }
++
+     public function test_professor_can_create_weekly_availability_through_the_selected_end_date(): void
+     {
+         $profesor = $this->crearProfesor('profesor@example.com');
