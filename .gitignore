@@ -32,3 +32,5 @@ AGENTS.md
 boost.json
 .claude/
 Aprende_mas.session.sql
+0001-OBS-01-mensajes-validacion-y-mensaje-duplicado.patch
+0002-OBS-02-aviso-visible-login-cuenta-inactiva.patch

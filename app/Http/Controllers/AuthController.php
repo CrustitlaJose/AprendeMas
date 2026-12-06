@@ -19,6 +19,9 @@ class AuthController extends Controller
         $request->validate([
             'identificador' => ['required'],
             'password' => ['required'],
+        ], [
+            'identificador.required' => 'Ingresa tu número de control o usuario.',
+            'password.required' => 'Ingresa tu contraseña.',
         ]);
 
         $identificador = $request->input('identificador');
@@ -40,7 +43,7 @@ class AuthController extends Controller
                 if ($profesor) {
                     $credenciales['id_usuario'] = $profesor->id_usuario;
                 } else {
-                    return response()->json(['message' => 'El usuario no existe o el identificador es inválido.'], 404);
+                    return $this->loginFallido($request, 'El usuario no existe o el identificador es inválido.', 404);
                 }
             }
         }
@@ -54,7 +57,7 @@ class AuthController extends Controller
             if ($usuario->estado === 'Inactivo') {
                 Auth::logout();
 
-                return response()->json(['message' => 'La cuenta está inactiva.'], 403);
+                return $this->loginFallido($request, 'La cuenta está inactiva.', 403);
             }
 
             return redirect()->route(
@@ -66,9 +69,22 @@ class AuthController extends Controller
             );
         }
 
-        return response()->json([
-            'message' => 'Las credenciales son incorrectas.',
-        ], 401);
+        return $this->loginFallido($request, 'Las credenciales son incorrectas.', 401);
+    }
+
+    /**
+     * Respuesta de un inicio de sesión fallido: JSON para clientes de API y
+     * regreso al formulario con el aviso visible para el navegador (OBS-02).
+     */
+    private function loginFallido(Request $request, string $mensaje, int $status): JsonResponse|RedirectResponse
+    {
+        if ($request->expectsJson()) {
+            return response()->json(['message' => $mensaje], $status);
+        }
+
+        return back()
+            ->withInput($request->only('identificador'))
+            ->withErrors(['identificador' => $mensaje]);
     }
 
     public function logout(Request $request): JsonResponse|RedirectResponse

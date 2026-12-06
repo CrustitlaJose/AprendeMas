@@ -14,12 +14,20 @@
             <p class="text-gray-500">Centro de Asesorías </p>
         </div>
 
+        @if ($errors->any())
+            <div class="mb-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800" role="alert">
+                @foreach ($errors->all() as $error)
+                    <p>{{ $error }}</p>
+                @endforeach
+            </div>
+        @endif
+
         <form action="{{ route('login.post') }}" method="POST">
             @csrf
             
             <div class="mb-5">
                 <label class="block text-gray-700 font-semibold mb-2">Número de Control / Usuario</label>
-                <input type="text" name="identificador" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-900 focus:border-transparent transition" placeholder="Ej. 23090935">
+                <input type="text" name="identificador" value="{{ old('identificador') }}" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-900 focus:border-transparent transition" placeholder="Ej. 23090935">
             </div>
 
             <div class="mb-6">
